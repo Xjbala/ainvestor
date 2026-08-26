@@ -15,6 +15,7 @@ import {
     parseTargetPriceNumber,
 } from '../../utils/metricExtraction';
 import { companyApi } from '../../services/companyApi';
+import { valuationApi } from '../../services/analysisApi';
 import { exportReport } from '../../utils/reportExport';
 import { formatTimeShort } from '../../utils/timeFormat';
 import { shouldShowReportArea } from './reportVisibility';
@@ -46,6 +47,8 @@ export function AIModeLayout({ ticker, agents = [], messages = [], metrics, repo
     // Report visibility state
     const [showReport, setShowReport] = useState(false);
     const [traceMethod, setTraceMethod] = useState<string | null>(null);
+    const [traceItems, setTraceItems] = useState<Array<Record<string, unknown>> | null>(null);
+    const [traceLoading, setTraceLoading] = useState(false);
 
     // 现价：优先 metrics，其次从估值文案/breakdown 推断空间时留给面板自行展示
     const [headerPrice, setHeaderPrice] = useState<number | null>(null);
@@ -150,6 +153,38 @@ export function AIModeLayout({ ticker, agents = [], messages = [], metrics, repo
         if (!agent?.content) return null;
         return extractValuationMethodBreakdown(agent.content);
     }, [agents, metrics?.methodBreakdown]);
+
+    // AI 链路页复用同一估值服务的结构化审计数据；失败时由页面明确降级为摘要级展示。
+    useEffect(() => {
+        if (!traceMethod || !ticker || !['DCF', 'RI', 'RIM'].includes(traceMethod)) {
+            setTraceItems(null);
+            setTraceLoading(false);
+            return;
+        }
+        let cancelled = false;
+        setTraceLoading(true);
+        const request = traceMethod === 'DCF'
+            ? valuationApi.getDCF(ticker)
+            : valuationApi.getResidualIncome(ticker);
+        request
+            .then((result) => {
+                if (!cancelled) {
+                    const items = Array.isArray(result.data_trace)
+                        ? result.data_trace as unknown as Array<Record<string, unknown>>
+                        : null;
+                    setTraceItems(items);
+                }
+            })
+            .catch(() => {
+                if (!cancelled) setTraceItems(null);
+            })
+            .finally(() => {
+                if (!cancelled) setTraceLoading(false);
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [ticker, traceMethod]);
 
     // 从 StockHeader 同路径拉取现价，供 ValuationMethodPanel / 预期收益使用
     useEffect(() => {
@@ -286,7 +321,8 @@ export function AIModeLayout({ ticker, agents = [], messages = [], metrics, repo
                     methods={valuationBreakdown?.methods || []}
                     currentPrice={headerPrice}
                     blendedPrice={valuationBreakdown?.blendedPrice}
-                    traceItems={valuationBreakdown?.trace}
+                    traceItems={traceItems || valuationBreakdown?.trace}
+                    traceLoading={traceLoading}
                     onBack={() => setTraceMethod(null)}
                     onOpenExpert={onOpenExpert}
                 />

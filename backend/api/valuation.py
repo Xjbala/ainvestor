@@ -36,6 +36,7 @@ class ValuationResponse(BaseModel):
     method: Optional[str] = None
     parameters: Optional[dict] = None
     inputs: Optional[dict] = None
+    data_trace: Optional[list[dict]] = None
     valuation: Optional[dict] = None
     current_price: Optional[float] = None
     upside_downside: Optional[float] = None
