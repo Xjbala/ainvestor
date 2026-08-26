@@ -100,6 +100,10 @@ class CreateTaskRequest(BaseModel):
     end_date: Optional[date] = Field(None, description="结束日期")
     scheduled_time: Optional[datetime] = Field(None, description="计划执行时间")
     years: Optional[List[int]] = Field(None, description="采集年份列表，如 [2021,2022,2023,2024,2025]。全量采集时默认最近5年")
+    report_types: Optional[List[str]] = Field(
+        None,
+        description="批量财务任务报表类型，可选 BS/IS/CF；仅 batch_financial_data 生效",
+    )
 
 
 class TaskResponse(BaseModel):
@@ -210,6 +214,20 @@ async def create_task(
             detail=f"无效的数据类型: {request.data_type}",
         )
 
+    extra_params = None
+    if data_type == CrawlerDataType.BATCH_FINANCIAL_DATA:
+        report_types = [str(rt).upper() for rt in (request.report_types or ["BS", "IS", "CF"])]
+        report_types = list(dict.fromkeys(rt for rt in report_types if rt in ("BS", "IS", "CF")))
+        if not report_types:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="report_types 至少包含一个有效值（BS、IS、CF）",
+            )
+        extra_params = {
+            "years": [str(y) for y in (request.years or [])],
+            "report_types": report_types,
+        }
+
     # 创建任务
     task = CrawlerTask(
         id=str(uuid4()),
@@ -220,6 +238,7 @@ async def create_task(
         start_date=request.start_date,
         end_date=request.end_date,
         scheduled_time=request.scheduled_time,
+        extra_params=extra_params,
         created_by=current_user.id if current_user else None,
     )
 
@@ -374,6 +393,10 @@ class BatchFinancialRequest(BaseModel):
         None,
         description="目标公司列表；为空表示全部活跃公司",
     )
+    report_types: Optional[List[str]] = Field(
+        None,
+        description="采集报表类型，可选 BS/IS/CF；为空表示三大报表",
+    )
 
 
 class FinancialRepairRequest(BaseModel):
@@ -430,7 +453,7 @@ async def create_batch_financial_task(
     """
     创建全量财务数据批量采集任务
 
-    自动获取所有活跃上市公司，并发采集三大报表（资产负债表、利润表、现金流量表）。
+    自动获取所有活跃上市公司，并发采集所选财务报表（默认三大报表）。
     支持断点续采：已存在数据的公司将自动跳过。
 
     Args:
@@ -438,8 +461,18 @@ async def create_batch_financial_task(
         data_source_code: 数据源代码（默认 sina）
         years: 采集年份列表，如 [2021,2022,2023,2024,2025]，默认最近5年
         target_companies: 可选，限定公司范围
+        report_types: 可选报表类型（BS/IS/CF），为空时采集三大报表
     """
     data_source = await _get_or_create_data_source(session, request.data_source_code)
+
+    # 兼容旧调用：未提供 report_types 时默认三大报表；过滤无效值避免任务运行期才失败
+    report_types = [str(rt).upper() for rt in (request.report_types or ["BS", "IS", "CF"])]
+    report_types = list(dict.fromkeys(rt for rt in report_types if rt in ("BS", "IS", "CF")))
+    if not report_types:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="report_types 至少包含一个有效值（BS、IS、CF）",
+        )
 
     # 创建任务
     task = CrawlerTask(
@@ -448,7 +481,10 @@ async def create_batch_financial_task(
         data_source_id=data_source.id,
         data_type=CrawlerDataType.BATCH_FINANCIAL_DATA,
         target_companies=request.target_companies,
-        extra_params={"years": [str(y) for y in (request.years or [])]},
+        extra_params={
+            "years": [str(y) for y in (request.years or [])],
+            "report_types": report_types,
+        },
         created_by=current_user.id if current_user else None,
     )
 

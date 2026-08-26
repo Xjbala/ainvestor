@@ -7,6 +7,7 @@ interface DecisionFooterProps {
     recommendation?: string;
     returnRate?: number | string;
     onViewDetail?: () => void;
+    onViewValuationTrace?: () => void;
     onExportPDF?: () => void;
     onStopAnalysis?: () => void;
     isStopRequested?: boolean;
@@ -19,6 +20,7 @@ export function DecisionFooter({
     recommendation = '分析中',
     returnRate,
     onViewDetail,
+    onViewValuationTrace,
     onExportPDF,
     onStopAnalysis,
     isStopRequested = false,
@@ -106,6 +108,9 @@ export function DecisionFooter({
                     )}
                     <button className="btn-secondary" onClick={onViewDetail} disabled={isAnalyzing || isIdle}>
                         👁 查看详情
+                    </button>
+                    <button className="btn-secondary" onClick={onViewValuationTrace} disabled={isAnalyzing || isIdle || !onViewValuationTrace}>
+                        ↗ 估值链路
                     </button>
                     <button className="btn-primary" onClick={onExportPDF} disabled={isAnalyzing || isIdle}>
                         📥 导出PDF报告

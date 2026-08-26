@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
-import { LayoutDashboard, Zap, Terminal, FileText, Settings, Database, Building2, Table2, Activity, User, Crown, LogOut } from 'lucide-react';
+import { LayoutDashboard, Zap, Terminal, FileText, Settings, Database, Building2, Table2, Activity, User, Crown, LogOut, BookOpen } from 'lucide-react';
 import { useAuthStore } from '../../stores/authStore';
 
-export type AppMode = 'dashboard' | 'ai' | 'expert' | 'reports' | 'data' | 'dataView' | 'stocks' | 'account' | 'admin';
+export type AppMode = 'dashboard' | 'ai' | 'expert' | 'theory' | 'reports' | 'data' | 'dataView' | 'stocks' | 'account' | 'admin';
 
 interface SidebarProps {
     activeMode: AppMode;
@@ -21,6 +21,7 @@ const NAV_ITEMS: NavItem[] = [
     { id: 'dashboard', icon: LayoutDashboard, label: '工作台', desc: '搜索股票，开始分析' },
     { id: 'ai', icon: Zap, label: 'AI分析', desc: '多智能体协作一键出报告' },
     { id: 'expert', icon: Terminal, label: '专家模式', desc: 'DCF/RIM 估值建模' },
+    { id: 'theory', icon: BookOpen, label: '投资理论', desc: '价值投资原则与模型依据' },
     { id: 'stocks', icon: Building2, label: '股票列表', desc: '浏览 A 股上市公司' },
     { id: 'data', icon: Database, label: '数据采集', desc: '爬虫任务与数据采集' },
     { id: 'dataView', icon: Table2, label: '数据查看', desc: '财务报表、年报、新闻舆情' },

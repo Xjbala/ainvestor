@@ -47,7 +47,7 @@ class CrawlerEngine:
     调度各类爬虫服务，处理后台任务生命周期。
     支持两种采集模式：
     1. 单公司逐表模式：指定公司列表，逐张表采集
-    2. 全量批量模式：自动获取全量公司，并发采集三大报表
+    2. 全量批量模式：自动获取全量公司，并发采集所选报表（默认三大报表）
     """
 
     def __init__(self):
@@ -159,7 +159,7 @@ class CrawlerEngine:
         session: AsyncSession,
     ):
         """
-        全量批量采集财务报表
+        全量批量采集财务报表（支持单一报表）
 
         流程：
         1. 从数据库获取所有活跃公司列表
@@ -201,12 +201,27 @@ class CrawlerEngine:
         logger.info(f"Year range: {years}")
         await append_task_log(session, task, f"目标年份: {', '.join(years)}")
 
-        # 3. 定义报表类型
-        report_configs = [
+        # 3. 定义报表类型。旧任务没有 report_types 时仍采集三大报表；
+        # 新任务可指定单一报表（例如 ["CF"]），从而支持全市场现金流量表批采。
+        all_report_configs = [
             ("BS", ReportType.BS, "资产负债表"),
             ("IS", ReportType.IS, "利润表"),
             ("CF", ReportType.CF, "现金流量表"),
         ]
+        extra_params = task.extra_params if isinstance(task.extra_params, dict) else {}
+        requested_reports = extra_params.get("report_types") or ["BS", "IS", "CF"]
+        requested_reports = {
+            str(value).upper() for value in requested_reports
+            if str(value).upper() in {"BS", "IS", "CF"}
+        }
+        report_configs = [cfg for cfg in all_report_configs if cfg[0] in requested_reports]
+        if not report_configs:
+            report_configs = all_report_configs
+        await append_task_log(
+            session,
+            task,
+            "目标报表: " + ", ".join(cfg[2] for cfg in report_configs),
+        )
 
         # 4. 统计已有数据，实现断点续采
         logger.info("Checking existing data for resume capability...")

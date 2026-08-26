@@ -1,5 +1,6 @@
 import { ValuationChart } from './ValuationChart';
 import { SensitivityMatrix } from './SensitivityMatrix';
+import { DCFTracePanel } from './DCFTracePanel';
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- 后端返回的估值数据结构复杂且动态，使用 any 避免过度类型断言 */
 interface DCFTabPanelProps {
@@ -261,6 +262,9 @@ export function DCFTabPanel({
                     )}
                 </div>
             )}
+
+            {/* DCF 预测记录表格 */}
+            <DCFTracePanel data={data} />
 
             {/* DCF 预测记录表格 */}
             {data?.valuation?.calculation_detail && (

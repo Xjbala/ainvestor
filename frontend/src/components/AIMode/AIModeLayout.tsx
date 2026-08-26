@@ -3,6 +3,7 @@ import { AnalystCard } from './AnalystCard';
 import { CoordinationFlow, type AgentMessage } from './CoordinationFlow';
 import { DecisionFooter } from './DecisionFooter';
 import { ValuationMethodPanel } from './ValuationMethodPanel';
+import { ValuationTraceView } from './ValuationTraceView';
 import './AIMode.css';
 import { useState, useMemo, useEffect, Fragment } from 'react';
 import ReactMarkdown from 'react-markdown';
@@ -34,15 +35,17 @@ interface AIModeLayoutProps {
     analysisStatus?: 'idle' | 'running' | 'completed' | 'failed' | 'cancelled';
     onStopAnalysis?: () => void;
     isStopRequested?: boolean;
+    onOpenExpert?: () => void;
 }
 
-export function AIModeLayout({ ticker, agents = [], messages = [], metrics, report, analysisDate, analysisStatus, onStopAnalysis, isStopRequested }: AIModeLayoutProps) {
+export function AIModeLayout({ ticker, agents = [], messages = [], metrics, report, analysisDate, analysisStatus, onStopAnalysis, isStopRequested, onOpenExpert }: AIModeLayoutProps) {
 
     // Selected Agent for Filtering: null = show all
     const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
 
     // Report visibility state
     const [showReport, setShowReport] = useState(false);
+    const [traceMethod, setTraceMethod] = useState<string | null>(null);
 
     // 现价：优先 metrics，其次从估值文案/breakdown 推断空间时留给面板自行展示
     const [headerPrice, setHeaderPrice] = useState<number | null>(null);
@@ -276,6 +279,37 @@ export function AIModeLayout({ ticker, agents = [], messages = [], metrics, repo
                 <QuotaBadge resource="ai_analysis" compact />
             </div>
 
+            {traceMethod ? (
+                <ValuationTraceView
+                    ticker={ticker}
+                    method={traceMethod}
+                    methods={valuationBreakdown?.methods || []}
+                    currentPrice={headerPrice}
+                    blendedPrice={valuationBreakdown?.blendedPrice}
+                    onBack={() => setTraceMethod(null)}
+                    onOpenExpert={onOpenExpert}
+                />
+            ) : showReport && report ? (
+                <section id="ai-report-content" className="ai-report-page">
+                    <div className="report-section-header">
+                        <div>
+                            <span className="ai-report-eyebrow">AI 投资决策</span>
+                            <h2>📋 完整投资决策报告</h2>
+                        </div>
+                        <button
+                            className="report-close-btn"
+                            onClick={() => setShowReport(false)}
+                        >
+                            返回分析
+                        </button>
+                    </div>
+                    <div className="report-markdown-body agent-markdown">
+                        <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                            {stripThinkingContent(report)}
+                        </ReactMarkdown>
+                    </div>
+                </section>
+            ) : (
             <div className="ai-mode-content">
                 <div className="ai-left-column">
                 <div className="analyst-dashboard">
@@ -308,7 +342,13 @@ export function AIModeLayout({ ticker, agents = [], messages = [], metrics, repo
                         }
                         timestamp={valData.timestamp}
                         isActiveFilter={selectedAgentId === 'valuation_analyst'}
-                        onClick={() => handleCardClick('估值分析师')}
+                        onClick={() => {
+                            if (valuationBreakdown?.methods?.length) {
+                                setTraceMethod(valuationBreakdown.methods[0].method);
+                            } else {
+                                handleCardClick('估值分析师');
+                            }
+                        }}
                     />
                     <AnalystCard
                         title="风险管理师"
@@ -425,6 +465,7 @@ export function AIModeLayout({ ticker, agents = [], messages = [], metrics, repo
                     methods={valuationBreakdown?.methods || []}
                     headline={valuationBreakdown?.headline}
                     risks={valuationBreakdown?.risks}
+                    onViewTrace={(method) => setTraceMethod(method || valuationBreakdown?.methods?.[0]?.method || 'RI')}
                 />
 
                 <DecisionFooter
@@ -457,14 +498,9 @@ export function AIModeLayout({ ticker, agents = [], messages = [], metrics, repo
                 onViewDetail={() => {
                     if (report && report.trim().length > 0) {
                         setShowReport(true);
-                        setTimeout(() => {
-                            const reportContent = document.getElementById('ai-report-content');
-                            if (reportContent) {
-                                reportContent.scrollIntoView({ behavior: 'smooth' });
-                            }
-                        }, 100);
                     }
                 }}
+                onViewValuationTrace={() => setTraceMethod(valuationBreakdown?.methods?.[0]?.method || 'RI')}
                 onExportPDF={() => {
                     if (!report || report.trim().length === 0) return;
                     // 从隐藏容器中提取已渲染的 Markdown HTML
@@ -494,40 +530,21 @@ export function AIModeLayout({ ticker, agents = [], messages = [], metrics, repo
                 isStopRequested={isStopRequested}
             />
                 </div>
-                {reportAreaVisible && (
+                {reportAreaVisible && !showReport && (
                     <section
-                        id={showReport && report ? 'ai-report-content' : undefined}
-                        className={`report-section ${showReport && report ? '' : 'report-placeholder'}`}
+                        className="report-section report-placeholder"
                     >
-                        {showReport && report ? (
-                            <>
-                                <div className="report-section-header">
-                                    <h2>📋 完整投资决策报告</h2>
-                                    <button
-                                        className="report-close-btn"
-                                        onClick={() => setShowReport(false)}
-                                    >
-                                        ✕ 关闭
-                                    </button>
-                                </div>
-                                <div className="report-markdown-body agent-markdown">
-                                    <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                                        {stripThinkingContent(report)}
-                                    </ReactMarkdown>
-                                </div>
-                            </>
-                        ) : (
-                            <div className="report-placeholder-content">
-                                <span className="report-placeholder-icon">📋</span>
-                                <div>
-                                    <h2>投资决策报告编制中</h2>
-                                    <p>正在汇总分析师观点、风险评估与投资建议。</p>
-                                </div>
+                        <div className="report-placeholder-content">
+                            <span className="report-placeholder-icon">📋</span>
+                            <div>
+                                <h2>投资决策报告编制中</h2>
+                                <p>正在汇总分析师观点、风险评估与投资建议。</p>
                             </div>
-                        )}
+                        </div>
                     </section>
                 )}
             </div>
+            )}
             {/* 隐藏容器：始终渲染报告 Markdown，供导出时提取 HTML */}
             {report && (
                 <div id="hidden-report-render" style={{ position: 'absolute', left: '-9999px', top: 0, width: '800px' }}>

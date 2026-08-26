@@ -16,6 +16,7 @@ import { StockList } from './components/StockList/StockList';
 import { ReportsPage } from './components/Reports/ReportsPage';
 import { AccountPage } from './components/Account/AccountPage';
 import { AdminSubscriptionsPage } from './components/Admin/AdminSubscriptionsPage';
+import { InvestmentTheoryPage } from './components/InvestmentTheory/InvestmentTheoryPage';
 import { AuthModal } from './components/Common/AuthModal';
 import { IntroAnimation, shouldShowIntro } from './components/Intro/IntroAnimation';
 import { extractInvestmentRecommendations } from './utils/metricExtraction';
@@ -66,7 +67,7 @@ function App() {
   const toast = useToast();
 
   // 包装的mode切换函数，支持设置ticker
-  const handleSwitchMode = (newMode: 'dashboard' | 'ai' | 'expert' | 'reports' | 'data' | 'dataView' | 'stocks' | 'account' | 'admin', ticker?: string) => {
+  const handleSwitchMode = (newMode: 'dashboard' | 'ai' | 'expert' | 'theory' | 'reports' | 'data' | 'dataView' | 'stocks' | 'account' | 'admin', ticker?: string) => {
     setMode(newMode);
     if (ticker) {
       setCurrentTicker(ticker);
@@ -76,6 +77,11 @@ function App() {
   // 启动时恢复登录态 + 拉取配额
   const bootstrapAuth = useAuthStore((s) => s.bootstrap);
   const refreshEntitlements = useEntitlementsStore((s) => s.refresh);
+  // 应用每次新打开都从工作台开始；用户进入其他模式后不再被此 effect 干预。
+  useEffect(() => {
+    setMode('dashboard');
+  }, [setMode]);
+
   useEffect(() => {
     bootstrapAuth().finally(() => {
       refreshEntitlements();
@@ -250,7 +256,13 @@ function App() {
     <div className="flex bg-background text-foreground font-sans min-h-screen">
       {/* 系统介绍动画（首次打开时展示） */}
       {showIntro && (
-        <IntroAnimation onComplete={() => setShowIntro(false)} />
+        <IntroAnimation
+          onComplete={() => {
+            setShowIntro(false);
+            // 入场动画结束后的首屏固定为工作台，避免恢复上次模式造成空白/错位。
+            setMode('dashboard');
+          }}
+        />
       )}
 
       {/* Global Sidebar (Left Navigation) */}
@@ -276,6 +288,10 @@ function App() {
             analysisStatus={state.status}
             onStopAnalysis={handleStopAnalysis}
             isStopRequested={isStopRequested}
+            onOpenExpert={() => {
+              setCurrentTicker(state.tickers[0] || undefined);
+              setMode('expert');
+            }}
           />
         )}
 
@@ -283,6 +299,12 @@ function App() {
         {mode === 'expert' && (
           <main className="app-main expert-mode flex-1 p-6">
             <ExpertDashboard ticker={currentTicker} />
+          </main>
+        )}
+
+        {mode === 'theory' && (
+          <main className="app-main theory-mode flex-1">
+            <InvestmentTheoryPage />
           </main>
         )}
 
@@ -310,7 +332,7 @@ function App() {
         {/* REPORTS MODE */}
         {mode === 'reports' && (
           <main className="app-main reports-mode flex-1 p-6">
-            <ReportsPage onSwitchMode={(m) => setMode(m as 'dashboard' | 'ai' | 'expert' | 'reports' | 'data' | 'dataView' | 'stocks')} />
+            <ReportsPage onSwitchMode={(m) => setMode(m as 'dashboard' | 'ai' | 'expert' | 'theory' | 'reports' | 'data' | 'dataView' | 'stocks')} />
           </main>
         )}
 

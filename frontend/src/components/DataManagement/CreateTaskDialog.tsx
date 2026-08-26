@@ -13,13 +13,14 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import { X, Plus, Trash2, Database, Sparkles, Building2, Users } from 'lucide-react';
-import { crawlerApi, type DataType } from '../../services/crawlerApi';
+import { crawlerApi, type DataType, type FinancialReportType } from '../../services/crawlerApi';
 import { companiesApi } from '../../services/companiesApi';
 
 interface CreateTaskDialogProps {
     isOpen: boolean;
     onClose: () => void;
     onTaskCreated: () => void;
+    initialDataType?: DataType;
 }
 
 // 公司接口（用于下拉选择）
@@ -65,7 +66,7 @@ const DATA_TYPE_LABELS: Record<DataType, string> = {
     income_statement: '利润表（单公司）',
     cash_flow: '现金流量表（单公司）',
     stock_price: '股票价格',
-    batch_financial_data: '全量批量采集（三大报表·所有公司）',
+    batch_financial_data: '批量采集（选择报表）',
     qualitative_report: '年报/季报PDF采集（定性）',
     news_sentiment: '新闻舆情采集（定性）',
 };
@@ -85,7 +86,18 @@ const REPORT_TYPE_OPTIONS = [
     { value: 'q3', label: '三季报' },
 ];
 
-export const CreateTaskDialog: React.FC<CreateTaskDialogProps> = ({ isOpen, onClose, onTaskCreated }) => {
+const FINANCIAL_REPORT_OPTIONS: { value: FinancialReportType; label: string }[] = [
+    { value: 'BS', label: '资产负债表' },
+    { value: 'IS', label: '利润表' },
+    { value: 'CF', label: '现金流量表' },
+];
+
+export const CreateTaskDialog: React.FC<CreateTaskDialogProps> = ({
+    isOpen,
+    onClose,
+    onTaskCreated,
+    initialDataType = 'company_list',
+}) => {
     const [taskName, setTaskName] = useState('');
     const [dataType, setDataType] = useState<DataType>('company_list');
     const [dataSourceCode, setDataSourceCode] = useState('exchange_api');
@@ -97,6 +109,9 @@ export const CreateTaskDialog: React.FC<CreateTaskDialogProps> = ({ isOpen, onCl
     const [endDate, setEndDate] = useState('');
     // 全量采集年份选择
     const [selectedYears, setSelectedYears] = useState<number[]>([2021, 2022, 2023, 2024, 2025]);
+    // 批量财务采集的报表与范围
+    const [selectedFinancialReports, setSelectedFinancialReports] = useState<FinancialReportType[]>(['BS', 'IS', 'CF']);
+    const [batchScope, setBatchScope] = useState<'all' | 'selected'>('all');
     // 定性数据：报告类型多选
     const [selectedReportTypes, setSelectedReportTypes] = useState<string[]>(['annual', 'semi', 'q1', 'q3']);
     // 新闻数据：天数
@@ -120,8 +135,10 @@ export const CreateTaskDialog: React.FC<CreateTaskDialogProps> = ({ isOpen, onCl
     useEffect(() => {
         if (!isOpen) {
             resetForm();
+        } else {
+            setDataType(initialDataType);
         }
-    }, [isOpen]);
+    }, [isOpen, initialDataType]);
 
     // 加载公司列表（下拉选择用）
     // 后端分页接口返回 { items, total, page, page_size }，支持 search 过滤
@@ -171,6 +188,8 @@ export const CreateTaskDialog: React.FC<CreateTaskDialogProps> = ({ isOpen, onCl
         setStartDate('');
         setEndDate('');
         setSelectedYears([2021, 2022, 2023, 2024, 2025]);
+        setSelectedFinancialReports(['BS', 'IS', 'CF']);
+        setBatchScope('all');
         setSelectedReportTypes(['annual', 'semi', 'q1', 'q3']);
         setNewsDays(90);
         setError('');
@@ -222,6 +241,12 @@ export const CreateTaskDialog: React.FC<CreateTaskDialogProps> = ({ isOpen, onCl
         );
     };
 
+    const toggleFinancialReport = (type: FinancialReportType) => {
+        setSelectedFinancialReports(prev =>
+            prev.includes(type) ? prev.filter(t => t !== type) : [...prev, type]
+        );
+    };
+
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
         setError('');
@@ -231,8 +256,9 @@ export const CreateTaskDialog: React.FC<CreateTaskDialogProps> = ({ isOpen, onCl
             return;
         }
 
-        // 定性数据和新闻数据需要公司代码
-        const needsCompany = ['qualitative_report', 'news_sentiment', 'balance_sheet', 'income_statement', 'cash_flow', 'stock_price'].includes(dataType);
+        // 定性数据和新闻数据需要公司代码；批量财务任务仅在选择“指定股票”时需要
+        const needsCompany = ['qualitative_report', 'news_sentiment', 'balance_sheet', 'income_statement', 'cash_flow', 'stock_price'].includes(dataType)
+            || (dataType === 'batch_financial_data' && batchScope === 'selected');
         if (needsCompany && companies.length === 0) {
             setError('请至少选择一个公司');
             return;
@@ -241,6 +267,11 @@ export const CreateTaskDialog: React.FC<CreateTaskDialogProps> = ({ isOpen, onCl
         // 全量批量采集需要年份
         if (dataType === 'batch_financial_data' && selectedYears.length === 0) {
             setError('请至少选择一个采集年份');
+            return;
+        }
+
+        if (dataType === 'batch_financial_data' && selectedFinancialReports.length === 0) {
+            setError('请至少选择一种报表');
             return;
         }
 
@@ -254,8 +285,14 @@ export const CreateTaskDialog: React.FC<CreateTaskDialogProps> = ({ isOpen, onCl
 
         try {
             if (dataType === 'batch_financial_data') {
-                // 全量批量采集走专用接口
-                await crawlerApi.createBatchFinancialTask(selectedYears);
+                // 批量财务采集走专用接口，空 target_companies 表示全市场
+                await crawlerApi.createBatchFinancialTask({
+                    taskName: taskName.trim(),
+                    years: selectedYears,
+                    targetCompanies: batchScope === 'selected' ? companies : undefined,
+                    reportTypes: selectedFinancialReports,
+                    dataSourceCode,
+                });
             } else if (dataType === 'qualitative_report') {
                 // 定性数据采集
                 await crawlerApi.createQualitativeTask({
@@ -299,7 +336,7 @@ export const CreateTaskDialog: React.FC<CreateTaskDialogProps> = ({ isOpen, onCl
     };
 
     // 判断是否显示公司代码输入
-    const showCompanyInput = needsCompanySelection(dataType);
+    const showCompanyInput = needsCompanySelection(dataType) || (dataType === 'batch_financial_data' && batchScope === 'selected');
     // 判断是否显示日期范围
     const showDateRange = ['balance_sheet', 'income_statement', 'cash_flow'].includes(dataType);
     // 判断是否显示数据源选择
@@ -367,7 +404,7 @@ export const CreateTaskDialog: React.FC<CreateTaskDialogProps> = ({ isOpen, onCl
                         </select>
                         {dataType === 'batch_financial_data' && (
                             <p className="mt-1 text-xs text-muted-foreground">
-                                自动采集所有A股上市公司的三大报表，支持断点续采和并发控制
+                                可选择单一报表（如现金流量表）或三大报表，并支持全市场/指定股票范围
                             </p>
                         )}
                         {dataType === 'qualitative_report' && (
@@ -425,6 +462,63 @@ export const CreateTaskDialog: React.FC<CreateTaskDialogProps> = ({ isOpen, onCl
                                 <span>数据源：</span>
                                 <span className="font-medium">{availableSources[0].name}</span>
                                 <span className="text-muted-foreground">- {availableSources[0].description}</span>
+                            </div>
+                        </div>
+                    )}
+
+                    {/* Batch Financial: report and scope selection */}
+                    {dataType === 'batch_financial_data' && (
+                        <div className="space-y-4 border border-border rounded-vibe-sm p-4 bg-muted/30">
+                            <div>
+                                <label className="block text-sm font-medium text-foreground mb-2">
+                                    采集报表 <span className="text-destructive">*</span>
+                                </label>
+                                <div className="flex flex-wrap gap-2">
+                                    {FINANCIAL_REPORT_OPTIONS.map((opt) => (
+                                        <button
+                                            key={opt.value}
+                                            type="button"
+                                            onClick={() => toggleFinancialReport(opt.value)}
+                                            className={`px-3 py-1.5 text-sm rounded-vibe-sm border transition-colors ${
+                                                selectedFinancialReports.includes(opt.value)
+                                                    ? 'bg-primary text-primary-foreground border-primary'
+                                                    : 'bg-card border-border text-muted-foreground hover:bg-muted'
+                                            }`}
+                                        >
+                                            {opt.label}
+                                        </button>
+                                    ))}
+                                </div>
+                                <p className="mt-1 text-xs text-muted-foreground">
+                                    选择一种即可执行“批量采集-单一报表”，例如仅采集现金流量表
+                                </p>
+                            </div>
+                            <div>
+                                <label className="block text-sm font-medium text-foreground mb-2">采集范围</label>
+                                <div className="flex gap-2">
+                                    <button
+                                        type="button"
+                                        onClick={() => setBatchScope('all')}
+                                        className={`flex-1 px-3 py-2 text-sm rounded-vibe-sm border transition-colors ${
+                                            batchScope === 'all'
+                                                ? 'bg-brand-50 border-primary text-brand-700'
+                                                : 'bg-card border-border text-muted-foreground hover:bg-muted'
+                                        }`}
+                                    >
+                                        全市场活跃公司
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setBatchScope('selected')}
+                                        className={`flex-1 px-3 py-2 text-sm rounded-vibe-sm border transition-colors ${
+                                            batchScope === 'selected'
+                                                ? 'bg-brand-50 border-primary text-brand-700'
+                                                : 'bg-card border-border text-muted-foreground hover:bg-muted'
+                                        }`}
+                                    >
+                                        指定股票列表
+                                    </button>
+                                </div>
                             </div>
                         </div>
                     )}

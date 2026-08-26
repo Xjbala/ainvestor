@@ -1,5 +1,6 @@
 import { ValuationChart } from './ValuationChart';
 import { SensitivityMatrix } from './SensitivityMatrix';
+import { RIMTracePanel } from './RIMTracePanel';
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- 后端返回的 RIM 估值数据结构复杂且动态，使用 any 避免过度类型断言 */
 interface RIMTabPanelProps {
@@ -148,6 +149,9 @@ export function RIMTabPanel({
                     />
                 </div>
             </div>
+
+            {/* RIM 预测记录表格 */}
+            <RIMTracePanel data={data} />
 
             {/* RIM 预测记录表格 */}
             {data?.valuation?.calculation_detail && (
