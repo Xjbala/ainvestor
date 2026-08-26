@@ -286,6 +286,7 @@ export function AIModeLayout({ ticker, agents = [], messages = [], metrics, repo
                     methods={valuationBreakdown?.methods || []}
                     currentPrice={headerPrice}
                     blendedPrice={valuationBreakdown?.blendedPrice}
+                    traceItems={valuationBreakdown?.trace}
                     onBack={() => setTraceMethod(null)}
                     onOpenExpert={onOpenExpert}
                 />

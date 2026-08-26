@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { ChevronDown, ChevronRight, CircleHelp } from 'lucide-react';
+import { ValuationDataTrace } from './ValuationDataTrace';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 interface DCFTracePanelProps {
@@ -58,13 +59,16 @@ export function DCFTracePanel({ data }: DCFTracePanelProps) {
                         <span>预测期 {params.projection_years ?? '—'} 年</span>
                     </div>
 
+                    <ValuationDataTrace items={data?.data_trace} title="DCF 指标与取数审计" />
+
                     <div className="dcf-trace-flow">
                         <article className="dcf-trace-step">
                             <div className="dcf-trace-step-index">01</div>
                             <div>
                                 <h4>基准自由现金流</h4>
-                                <p>经营现金流 − 资本性支出</p>
-                                <code>{money(inputs.operating_cash_flow)} − {money(inputs.capital_expenditure)} = {money(detail.base_fcf)}</code>
+                                <p>FCFF = 净利润 + 折旧摊销 − 营运资本增加 − 资本支出</p>
+                                <code>{money(inputs.net_income)} + {money(inputs.depreciation_amortization)} − {money(inputs.working_capital_increase ?? data?.data_trace?.find((item: any) => item.key === 'working_capital_increase')?.value)} − {money(inputs.capital_expenditure)} = {money(detail.base_fcf)}</code>
+                                <div className="dcf-trace-result">经营现金流原值 {money(inputs.operating_cash_flow)} · 资本支出含子公司投资 {money(inputs.subsidiary_investment_cash)}</div>
                             </div>
                         </article>
 

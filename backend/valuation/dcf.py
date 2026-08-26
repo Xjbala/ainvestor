@@ -18,7 +18,7 @@ from datetime import date
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..persistence.financial_models import Company, FinancialData, ReportType, ReportPeriod
+from ..persistence.financial_models import AccountSubject, Company, FinancialData, ReportType, ReportPeriod
 from .query_helpers import calendar_year_bounds
 
 logger = logging.getLogger(__name__)
@@ -425,10 +425,43 @@ class DCFValuationService:
                 "net_income": float(base_financials.get('net_income', 0)),
                 "operating_cash_flow": float(base_financials.get('operating_cash_flow', 0)),
                 "capital_expenditure": float(base_financials.get('capital_expenditure', 0)),
+                "depreciation_amortization": float(base_financials.get('depreciation_amortization', 0)),
+                "subsidiary_investment_cash": float(base_financials.get('subsidiary_investment_cash', 0)),
+                "working_capital_increase": float(base_financials.get('working_capital_increase', 0)),
                 "base_fcf": float(base_fcf),
                 "net_debt": float(net_debt),
                 "shares_outstanding": float(shares_outstanding),
             },
+            "data_trace": base_financials.get("data_trace", []) + [
+                {
+                    "key": "growth_rate", "label": "预测期增长率", "value": float(growth_rate), "unit": "%",
+                    "formula": "模型假设", "source": "DCF 参数", "subject_code": None,
+                    "subject_name": "用户参数优先，否则使用默认值", "report_type": "assumption",
+                    "report_period": "forecast", "report_date": valuation_date.isoformat(),
+                    "condition": "用户显式传入优先；否则默认 15%", "status": "derived",
+                },
+                {
+                    "key": "discount_rate", "label": "WACC 折现率", "value": float(discount_rate), "unit": "%",
+                    "formula": "WACC", "source": "WACC 工具 / DCF 参数", "subject_code": None,
+                    "subject_name": "自动 WACC 失败时回退默认值", "report_type": "assumption",
+                    "report_period": "forecast", "report_date": valuation_date.isoformat(),
+                    "condition": "用户显式传入优先；否则调用 WACC 工具；失败时默认 10%", "status": "derived",
+                },
+                {
+                    "key": "terminal_growth_rate", "label": "永续增长率", "value": float(terminal_growth_rate), "unit": "%",
+                    "formula": "模型假设", "source": "DCF 参数", "subject_code": None,
+                    "subject_name": "用户参数优先，否则使用默认值", "report_type": "assumption",
+                    "report_period": "terminal", "report_date": valuation_date.isoformat(),
+                    "condition": "必须小于 WACC；默认 3%", "status": "derived",
+                },
+                {
+                    "key": "projection_years", "label": "预测年数", "value": projection_years, "unit": "年",
+                    "formula": "模型假设", "source": "DCF 参数", "subject_code": None,
+                    "subject_name": "用户参数优先，否则使用默认值", "report_type": "assumption",
+                    "report_period": "forecast", "report_date": valuation_date.isoformat(),
+                    "condition": "默认 5 年", "status": "derived",
+                },
+            ],
             "valuation": {
                 "pv_projected_fcf": float(pv_projected_fcf),
                 "terminal_value": float(terminal_value),
@@ -687,6 +720,18 @@ class DCFValuationService:
         try:
             year_start, next_year_start = calendar_year_bounds(base_year)
             financial_data = {}
+            data_trace = []
+            subject_labels = {
+                'revenue': '营业收入', 'operating_income': '营业利润', 'net_income': '净利润',
+                'depreciation_amortization': '资产减值损失（折旧摊销代理）',
+                'total_assets': '资产总计', 'total_liabilities': '负债合计',
+                'shareholders_equity': '归属于母公司所有者权益合计',
+                'shares_outstanding': '实收资本（或股本）',
+                'operating_cash_flow': '经营活动产生的现金流量净额',
+                'capital_expenditure': '购建固定资产、无形资产和其他长期资产支付的现金',
+                'short_term_debt': '短期债务', 'long_term_debt': '长期债务', 'cash': '货币资金',
+                'tax_expense': '所得税费用', 'subsidiary_investment_cash': '取得子公司支付的现金净额',
+            }
 
             # 获取所有需要的财务数据
             for field, codes in self.SUBJECT_CODES.items():
@@ -715,14 +760,54 @@ class DCFValuationService:
                                 FinancialData.report_period == ReportPeriod.ANNUAL
                             )
                         stmt = (
-                            select(FinancialData.value_decimal)
+                            select(
+                                FinancialData.value_decimal,
+                                FinancialData.report_date,
+                                FinancialData.report_period,
+                                FinancialData.data_source,
+                                FinancialData.source_subject_name,
+                                AccountSubject.name,
+                                AccountSubject.unit,
+                            )
+                            .join(AccountSubject, AccountSubject.id == FinancialData.subject_id, isouter=True)
                             .where(*conditions)
                             .order_by(FinancialData.report_date.desc())
                             .limit(1)
                         )
                         result = await self.session.execute(stmt)
-                        value = result.scalar()
+                        row = result.first() if hasattr(result, 'first') else None
+                        if row is not None:
+                            value = row[0]
+                            selected_report_date = row[1]
+                            selected_report_period = row[2]
+                            selected_source = row[3]
+                            selected_source_name = row[4]
+                            selected_subject_name = row[5]
+                            selected_unit = row[6]
+                        else:
+                            value = result.scalar()
+                            selected_report_date = None
+                            selected_report_period = None
+                            selected_source = None
+                            selected_source_name = None
+                            selected_subject_name = None
+                            selected_unit = None
                         if value is not None:
+                            data_trace.append({
+                                'key': field,
+                                'label': subject_labels.get(field, field),
+                                'value': float(value),
+                                'unit': selected_unit or '原始单位',
+                                'formula': '财报原始科目值',
+                                'source': selected_source or 'financial_data',
+                                'subject_code': code,
+                                'subject_name': selected_source_name or selected_subject_name or subject_labels.get(field, field),
+                                'report_type': report_type.value if hasattr(report_type, 'value') else str(report_type),
+                                'report_period': getattr(selected_report_period, 'value', selected_report_period),
+                                'report_date': selected_report_date.isoformat() if hasattr(selected_report_date, 'isoformat') else selected_report_date,
+                                'condition': '优先目标年度年报；缺失时回退到目标年度最近报告期；多科目按代码累加',
+                                'status': 'available' if prefer_annual else 'fallback',
+                            })
                             break
 
                     if value is not None:
@@ -736,6 +821,17 @@ class DCFValuationService:
                 # 如果没有找到数据，设置默认值为0
                 if field not in financial_data:
                     financial_data[field] = Decimal('0')
+                if not any(item['key'] == field for item in data_trace):
+                    data_trace.append({
+                        'key': field, 'label': subject_labels.get(field, field), 'value': 0.0,
+                        'unit': '原始单位', 'formula': '财报原始科目值', 'source': 'financial_data',
+                        'subject_code': codes[0] if codes else None,
+                        'subject_name': subject_labels.get(field, field),
+                        'report_type': report_type.value if hasattr(report_type, 'value') else str(report_type),
+                        'report_period': 'annual', 'report_date': f'{base_year}-12-31',
+                        'condition': '优先目标年度年报；缺失时回退到目标年度最近报告期',
+                        'status': 'missing',
+                    })
 
             # 获取资产负债表期初期末变化量（用于新FCF公式）
             balance_sheet_changes = await self._get_balance_sheet_changes(stock_code, base_year)
@@ -754,6 +850,18 @@ class DCFValuationService:
             net_debt = max(total_debt - cash, Decimal('0'))
 
             # 构建返回数据
+            working_capital_increase = (
+                balance_sheet_changes.get('accounts_receivable', Decimal('0'))
+                + balance_sheet_changes.get('notes_receivable', Decimal('0'))
+                + balance_sheet_changes.get('advances_to_suppliers', Decimal('0'))
+                + balance_sheet_changes.get('other_receivables', Decimal('0'))
+                - balance_sheet_changes.get('accounts_payable', Decimal('0'))
+                - balance_sheet_changes.get('advances_from_customers', Decimal('0'))
+                - balance_sheet_changes.get('notes_payable', Decimal('0'))
+                - balance_sheet_changes.get('wages_payable', Decimal('0'))
+                - balance_sheet_changes.get('taxes_payable', Decimal('0'))
+                - balance_sheet_changes.get('other_payables', Decimal('0'))
+            )
             result = {
                 'revenue': financial_data.get('revenue', Decimal('0')),
                 'operating_income': financial_data.get('operating_income', Decimal('0')),
@@ -770,8 +878,39 @@ class DCFValuationService:
                 'subsidiary_investment_cash': financial_data.get('subsidiary_investment_cash', Decimal('0')),
                 # 计算结果
                 'free_cash_flow': free_cash_flow,
+                'working_capital_increase': working_capital_increase,
                 'net_debt': net_debt,
                 'shares_outstanding': financial_data.get('shares_outstanding', None),
+                'data_trace': data_trace + [
+                    {
+                        'key': 'free_cash_flow', 'label': '自由现金流（FCFF）',
+                        'value': float(free_cash_flow), 'unit': '与源科目一致',
+                        'formula': '净利润 + 折旧摊销 − 营运资本增加 − 资本支出',
+                        'source': 'derived', 'subject_code': None,
+                        'subject_name': '由上述财报科目计算', 'report_type': 'derived',
+                        'report_period': 'annual', 'report_date': f'{base_year}-12-31',
+                        'condition': '基于目标年度已取数科目；缺失科目按 0 处理，营运资本使用期末减期初',
+                        'status': 'derived',
+                    },
+                    {
+                        'key': 'net_debt', 'label': '净债务', 'value': float(net_debt), 'unit': '与源科目一致',
+                        'formula': '短期债务 + 长期债务 − 货币资金（下限为 0）',
+                        'source': 'derived', 'subject_code': None,
+                        'subject_name': '由资产负债表科目计算', 'report_type': 'derived',
+                        'report_period': 'annual', 'report_date': f'{base_year}-12-31',
+                        'condition': '同一目标年度资产负债表；缺失科目按 0 处理', 'status': 'derived',
+                    },
+                    {
+                        'key': 'working_capital_increase', 'label': '营运资本增加',
+                        'value': float(working_capital_increase), 'unit': '与源科目一致',
+                        'formula': '经营性应收增加 − 经营性应付增加', 'source': 'derived',
+                        'subject_code': None, 'subject_name': '资产负债表期末减期初',
+                        'report_type': 'derived', 'report_period': 'annual',
+                        'report_date': f'{base_year}-12-31',
+                        'condition': '目标年度期末值减上一年度期末值；上一年度缺失按 0 处理',
+                        'status': 'derived',
+                    },
+                ],
             }
 
             self.logger.info(f"获取财务数据成功 - {stock_code}: FCF={free_cash_flow}")

@@ -27,6 +27,18 @@ describe('RIMTracePanel', () => {
         expect(markup).toContain('9.00%');
     });
 
+    it('renders metric values with source period and extraction condition', () => {
+        const markup = renderToStaticMarkup(<RIMTracePanel data={{ ...fixture, data_trace: [{
+            key: 'net_income', label: '净利润', value: 1234, unit: '万元', formula: '财报原始科目值',
+            subject_code: 'ISF021', subject_name: '净利润', report_type: 'IS', report_period: 'annual',
+            report_date: '2025-12-31', condition: '优先年报；缺失时回退到最近报告', status: 'available',
+        }] }} />);
+        expect(markup).toContain('指标与取数审计');
+        expect(markup).toContain('ISF021');
+        expect(markup).toContain('优先年报；缺失时回退到最近报告');
+        expect(markup).toContain('1,234 万元');
+    });
+
     it('falls back to no panel when structured detail is unavailable', () => {
         expect(renderToStaticMarkup(<RIMTracePanel data={{ valuation: {} }} />)).toBe('');
     });

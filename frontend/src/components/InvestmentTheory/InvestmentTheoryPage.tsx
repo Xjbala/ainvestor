@@ -119,7 +119,7 @@ export function InvestmentTheoryPage() {
                     <div className="model-constellation-center"><span>综合</span><b>公允价</b><small>风险调整后</small></div>
                     {modelCards.map((card, index) => (
                         <button key={card.key} className={`model-orbit-card model-orbit-${index} ${model === card.key ? 'selected' : ''} color-${card.color}`} onClick={() => setModel(card.key)}>
-                            <span className="model-orbit-label">{card.label}</span><strong>{card.name}</strong><small>{card.description}</small><code>{card.formula}</code>
+                            <span className={`model-orbit-label color-${card.color}`}>{card.label}</span><strong>{card.name}</strong><small>{card.description}</small><code>{card.formula}</code>
                         </button>
                     ))}
                 </div>

@@ -23,7 +23,7 @@ from datetime import date
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..persistence.financial_models import Company, FinancialData, ReportType, ReportPeriod
+from ..persistence.financial_models import AccountSubject, Company, FinancialData, ReportType, ReportPeriod
 from .query_helpers import calendar_year_bounds
 
 logger = logging.getLogger(__name__)
@@ -431,6 +431,64 @@ class ResidualIncomeService:
                 "current_bps": float(current_bps),
                 "current_roe": float(current_roe),
             },
+            "data_trace": base_financials.get("data_trace", []) + [
+                {
+                    "key": "cost_of_equity", "label": "股权成本率", "value": float(cost_of_equity), "unit": "%",
+                    "formula": "模型假设", "source": "RIM 参数 / WACC 工具", "subject_code": None,
+                    "subject_name": "用户参数优先，否则使用默认值", "report_type": "assumption",
+                    "report_period": "forecast", "report_date": base_report_date.isoformat(),
+                    "condition": "默认 9%；用于 RI 机会成本和折现", "status": "derived",
+                },
+                {
+                    "key": "growth_rate", "label": "预测期增长率", "value": float(growth_rate), "unit": "%",
+                    "formula": "模型假设", "source": "RIM 参数", "subject_code": None,
+                    "subject_name": "用户参数优先，否则使用默认值", "report_type": "assumption",
+                    "report_period": "forecast", "report_date": base_report_date.isoformat(),
+                    "condition": "默认 15%，用于 EPS/BPS 预测", "status": "derived",
+                },
+                {
+                    "key": "payout_ratio", "label": "股利支付率", "value": float(payout_ratio), "unit": "%",
+                    "formula": "模型假设", "source": "RIM 参数", "subject_code": None,
+                    "subject_name": "用户参数优先，否则使用默认值", "report_type": "assumption",
+                    "report_period": "forecast", "report_date": base_report_date.isoformat(),
+                    "condition": "默认 30%；DPS = EPS × 支付率", "status": "derived",
+                },
+                {
+                    "key": "terminal_growth_rate", "label": "永续增长率", "value": float(terminal_growth_rate), "unit": "%",
+                    "formula": "模型假设", "source": "RIM 参数", "subject_code": None,
+                    "subject_name": "用户参数优先，否则使用默认值", "report_type": "assumption",
+                    "report_period": "terminal", "report_date": base_report_date.isoformat(),
+                    "condition": "必须小于股权成本；默认 3%", "status": "derived",
+                },
+                {
+                    "key": "projection_years", "label": "预测年数", "value": projection_years, "unit": "年",
+                    "formula": "模型假设", "source": "RIM 参数", "subject_code": None,
+                    "subject_name": "用户参数优先，否则使用默认值", "report_type": "assumption",
+                    "report_period": "forecast", "report_date": base_report_date.isoformat(),
+                    "condition": "默认 5 年", "status": "derived",
+                },
+                {
+                    "key": "current_eps", "label": "当前每股收益（EPS）", "value": float(current_eps),
+                    "unit": "元/股", "formula": "净利润 ÷ 总股本", "source": "derived",
+                    "subject_code": None, "subject_name": "由净利润与总股本计算", "report_type": "derived",
+                    "report_period": "annual", "report_date": base_report_date.isoformat(),
+                    "condition": "使用同一基准报告期；总股本缺失或为 0 时结果为 0", "status": "derived",
+                },
+                {
+                    "key": "current_bps", "label": "当前每股净资产（BPS）", "value": float(current_bps),
+                    "unit": "元/股", "formula": "归母股东权益 ÷ 总股本", "source": "derived",
+                    "subject_code": None, "subject_name": "由归母股东权益与总股本计算", "report_type": "derived",
+                    "report_period": "annual", "report_date": base_report_date.isoformat(),
+                    "condition": "使用同一基准报告期；总股本缺失或为 0 时结果为 0", "status": "derived",
+                },
+                {
+                    "key": "current_roe", "label": "当前 ROE", "value": float(current_roe),
+                    "unit": "%", "formula": "EPS ÷ BPS", "source": "derived",
+                    "subject_code": None, "subject_name": "由当前 EPS 与 BPS 计算", "report_type": "derived",
+                    "report_period": "annual", "report_date": base_report_date.isoformat(),
+                    "condition": "BPS 大于 0 时计算，否则为 0", "status": "derived",
+                },
+            ],
             "valuation": {
                 "base_book_value_per_share": float(current_bps),
                 "pv_forecast_ri": float(pv_projected_ri),
@@ -612,6 +670,13 @@ class ResidualIncomeService:
         try:
             year_start, next_year_start = calendar_year_bounds(base_year)
             financial_data = {}
+            data_trace = []
+            subject_labels = {
+                'revenue': '营业收入', 'net_income': '净利润',
+                'total_assets': '资产总计', 'total_liabilities': '负债合计',
+                'shareholders_equity': '归属于母公司所有者权益合计',
+                'shares_outstanding': '实收资本（或股本）',
+            }
 
             # 获取所有需要的财务数据
             for field, codes in self.SUBJECT_CODES.items():
@@ -640,14 +705,54 @@ class ResidualIncomeService:
                                 FinancialData.report_period == ReportPeriod.ANNUAL
                             )
                         stmt = (
-                            select(FinancialData.value_decimal)
+                            select(
+                                FinancialData.value_decimal,
+                                FinancialData.report_date,
+                                FinancialData.report_period,
+                                FinancialData.data_source,
+                                FinancialData.source_subject_name,
+                                AccountSubject.name,
+                                AccountSubject.unit,
+                            )
+                            .join(AccountSubject, AccountSubject.id == FinancialData.subject_id, isouter=True)
                             .where(*conditions)
                             .order_by(FinancialData.report_date.desc())
                             .limit(1)
                         )
                         result = await self.session.execute(stmt)
-                        value = result.scalar()
+                        row = result.first() if hasattr(result, 'first') else None
+                        if row is not None:
+                            value = row[0]
+                            selected_report_date = row[1]
+                            selected_report_period = row[2]
+                            selected_source = row[3]
+                            selected_source_name = row[4]
+                            selected_subject_name = row[5]
+                            selected_unit = row[6]
+                        else:
+                            value = result.scalar()
+                            selected_report_date = None
+                            selected_report_period = None
+                            selected_source = None
+                            selected_source_name = None
+                            selected_subject_name = None
+                            selected_unit = None
                         if value is not None:
+                            data_trace.append({
+                                'key': field,
+                                'label': subject_labels.get(field, field),
+                                'value': float(value),
+                                'unit': selected_unit or '原始单位',
+                                'formula': '财报原始科目值',
+                                'source': selected_source or 'financial_data',
+                                'subject_code': code,
+                                'subject_name': selected_source_name or selected_subject_name or subject_labels.get(field, field),
+                                'report_type': report_type.value if hasattr(report_type, 'value') else str(report_type),
+                                'report_period': getattr(selected_report_period, 'value', selected_report_period),
+                                'report_date': selected_report_date.isoformat() if hasattr(selected_report_date, 'isoformat') else selected_report_date,
+                                'condition': '优先目标年度年报；缺失时回退到目标年度最近报告期',
+                                'status': 'available' if prefer_annual else 'fallback',
+                            })
                             break
 
                     if value is not None:
@@ -657,6 +762,17 @@ class ResidualIncomeService:
                 # 如果没有找到数据，设置默认值为0
                 if field not in financial_data:
                     financial_data[field] = Decimal('0')
+                if not any(item['key'] == field for item in data_trace):
+                    data_trace.append({
+                        'key': field, 'label': subject_labels.get(field, field), 'value': 0.0,
+                        'unit': '原始单位', 'formula': '财报原始科目值', 'source': 'financial_data',
+                        'subject_code': codes[0] if codes else None,
+                        'subject_name': subject_labels.get(field, field),
+                        'report_type': report_type.value if hasattr(report_type, 'value') else str(report_type),
+                        'report_period': 'annual', 'report_date': f'{base_year}-12-31',
+                        'condition': '优先目标年度年报；缺失时回退到目标年度最近报告期',
+                        'status': 'missing',
+                    })
 
             # 获取流通股数
             shares_outstanding = financial_data.get('shares_outstanding', Decimal('0'))
@@ -671,6 +787,7 @@ class ResidualIncomeService:
                 'total_liabilities': financial_data.get('total_liabilities', Decimal('0')),
                 'shareholders_equity': financial_data.get('shareholders_equity', Decimal('0')),
                 'shares_outstanding': shares_outstanding,
+                'data_trace': data_trace,
             }
 
             self.logger.info(f"获取财务数据成功 - {stock_code}: EPS={result['net_income']/shares_outstanding if shares_outstanding > 0 else 0}")

@@ -25,6 +25,8 @@ export interface ValuationMethodBreakdown {
     confidence: string | null;
     headline: string | null;
     risks?: string[];
+    /** 可选：后端结构化估值审计链，AI 模式只透传不推断。 */
+    trace?: Array<Record<string, unknown>>;
 }
 
 /** 五级评级归一 */

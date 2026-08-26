@@ -134,10 +134,25 @@ class TestValuationYearQueryPredicates(unittest.IsolatedAsyncioTestCase):
     async def test_residual_income_base_financials_lookup_uses_calendar_year_bounds(self) -> None:
         session = _CapturingAsyncSession([])
 
-        await ResidualIncomeService(session)._get_base_financials("603137", 2025)
+        result = await ResidualIncomeService(session)._get_base_financials("603137", 2025)
 
         self.assertGreater(len(session.statements), 0)
         self._assert_year_bounds(session.statements)
+        self.assertIn("data_trace", result)
+        self.assertTrue(any(item["key"] == "net_income" for item in result["data_trace"]))
+
+    async def test_dcf_base_financials_exposes_source_trace_contract(self) -> None:
+        session = _CapturingAsyncSession([])
+        service = DCFValuationService(session)
+        service._get_balance_sheet_changes = AsyncMock(return_value={})
+
+        result = await service._get_base_financials("603137", 2025)
+
+        self.assertIn("data_trace", result)
+        trace = {item["key"]: item for item in result["data_trace"]}
+        self.assertIn("net_income", trace)
+        self.assertIn("formula", trace["net_income"])
+        self.assertIn("condition", trace["net_income"])
 
     async def test_relative_financials_lookup_uses_calendar_year_bounds(self) -> None:
         session = _CapturingAsyncSession([date(2025, 12, 31)])

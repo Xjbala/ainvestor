@@ -71,6 +71,22 @@ export interface AnalysisSummary {
 // DCF 估值结果类型
 // ============================================================
 
+export interface ValuationTraceItem {
+    key: string;
+    label: string;
+    value: number | null;
+    unit?: string;
+    formula?: string;
+    source?: string;
+    subject_code?: string | null;
+    subject_name?: string | null;
+    report_type?: string | null;
+    report_period?: string | null;
+    report_date?: string | null;
+    condition?: string;
+    status?: 'available' | 'fallback' | 'missing' | 'derived' | string;
+}
+
 export interface DCFValuationResult {
     company: Company | null;
     method: string;
@@ -91,10 +107,14 @@ export interface DCFValuationResult {
         net_income: number;
         operating_cash_flow: number;
         capital_expenditure: number;
+        depreciation_amortization?: number;
+        subsidiary_investment_cash?: number;
+        working_capital_increase?: number;
         base_fcf: number;
         net_debt: number;
         shares_outstanding: number;
     };
+    data_trace?: ValuationTraceItem[];
     valuation: {
         pv_projected_fcf: number;
         terminal_value: number;
@@ -148,6 +168,7 @@ export interface RIValuationResult {
         current_bps: number;
         current_roe: number;
     };
+    data_trace?: ValuationTraceItem[];
     valuation: {
         base_book_value_per_share: number;
         pv_forecast_ri: number;

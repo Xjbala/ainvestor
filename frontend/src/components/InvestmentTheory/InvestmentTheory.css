@@ -25,3 +25,10 @@
 @media (prefers-reduced-motion: reduce) { .theory-hero-copy, .orbit-ring, .orbit-node { animation: none; } }
 @media (max-width: 900px) { .theory-hero { min-height: auto; }.theory-orbit { width: 310px; height: 310px; margin: 20px auto; }.theory-two-column, .theory-interactive-section { grid-template-columns: 1fr; gap: 30px; }.theory-books-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }.model-constellation { min-height: 690px; }.model-orbit-0 { left: 0; top: 4%; }.model-orbit-1 { right: 0; top: 4%; }.model-orbit-2 { left: 0; bottom: 6%; }.model-orbit-3 { right: 0; bottom: 6%; } }
 @media (max-width: 640px) { .theory-page { padding: 18px 16px 34px; }.theory-hero { display: block; }.theory-hero h1 { font-size: 48px; }.theory-orbit { width: 280px; height: 280px; }.theory-chapter-rail { grid-template-columns: repeat(2,1fr); }.theory-chapter { border-bottom: 1px solid #dcd8cc; }.theory-section { padding: 48px 0; }.theory-section-heading { display: block; }.theory-books-grid { grid-template-columns: 1fr; }.book-cover { min-height: 220px; }.model-constellation { min-height: 760px; }.model-orbit-card { width: calc(50% - 6px); }.model-orbit-0 { left: 0; }.model-orbit-1 { right: 0; }.model-orbit-2 { left: 0; }.model-orbit-3 { right: 0; }.model-detail-strip { align-items: flex-start; flex-wrap: wrap; }.model-detail-strip p { flex-basis: 100%; }.theory-footer { display: block; }.theory-footer p { margin: 10px 0 15px; } }
+
+/* Keep model cards readable; color accents belong to the label, not the whole card. */
+.model-orbit-card { background: rgba(255,253,247,.96); color: #34352e; }
+.model-orbit-label { width: fit-content; padding: 3px 6px; border-radius: 2px; color: #fff; }
+.model-orbit-card strong { color: #292b25; margin-top: 8px; }
+.model-orbit-card small { color: #5f5d55; line-height: 1.55; }
+.model-orbit-card code { color: #4f4d43; }
