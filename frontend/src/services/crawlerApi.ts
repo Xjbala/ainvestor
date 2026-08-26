@@ -14,6 +14,7 @@ const API_BASE = `${API_URL}/api/crawler`;
 export type TaskStatus = 'pending' | 'running' | 'success' | 'completed' | 'failed' | 'cancelled';
 
 export type DataType = 'company_list' | 'balance_sheet' | 'income_statement' | 'cash_flow' | 'stock_price' | 'batch_financial_data' | 'qualitative_report' | 'news_sentiment';
+export type FinancialReportType = 'BS' | 'IS' | 'CF';
 
 export interface DataSource {
     id: number;
@@ -60,6 +61,15 @@ export interface CreateTaskRequest {
     end_date?: string;
     scheduled_time?: string;
     years?: number[];
+    report_types?: FinancialReportType[];
+}
+
+export interface BatchFinancialTaskOptions {
+    years?: number[];
+    targetCompanies?: string[];
+    reportTypes?: FinancialReportType[];
+    taskName?: string;
+    dataSourceCode?: string;
 }
 
 export interface MessageResponse {
@@ -199,14 +209,24 @@ export const crawlerApi = {
      * 全量财务数据批量采集
      * 自动获取所有活跃公司，并发采集三大报表
      */
-    async createBatchFinancialTask(years?: number[], targetCompanies?: string[]): Promise<Task> {
+    async createBatchFinancialTask(
+        yearsOrOptions?: number[] | BatchFinancialTaskOptions,
+        targetCompanies?: string[],
+        reportTypes?: FinancialReportType[],
+    ): Promise<Task> {
+        // 保留旧的 (years, targetCompanies) 调用签名，同时支持可读性更好的 options。
+        const options: BatchFinancialTaskOptions = Array.isArray(yearsOrOptions)
+            ? { years: yearsOrOptions, targetCompanies, reportTypes }
+            : (yearsOrOptions || { targetCompanies, reportTypes });
+        const years = options.years;
         return fetchJson<Task>(`${API_BASE}/tasks/batch-financial`, {
             method: 'POST',
             body: JSON.stringify({
-                task_name: years ? `全量财务数据采集(${years.join('-')})` : '全量财务数据批量采集',
-                data_source_code: 'sina',
+                task_name: options.taskName || (years ? `财务报表批量采集(${years.join('-')})` : '全量财务数据批量采集'),
+                data_source_code: options.dataSourceCode || 'sina',
                 years,
-                target_companies: targetCompanies,
+                target_companies: options.targetCompanies,
+                report_types: options.reportTypes,
             }),
         });
     },

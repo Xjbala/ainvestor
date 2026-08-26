@@ -16,6 +16,7 @@ interface ValuationMethodPanelProps {
     headline?: string | null;
     risks?: string[];
     loading?: boolean;
+    onViewTrace?: (method?: string) => void;
 }
 
 const METHOD_LABEL: Record<string, string> = {
@@ -45,6 +46,7 @@ export function ValuationMethodPanel({
     headline,
     risks = [],
     loading,
+    onViewTrace,
 }: ValuationMethodPanelProps) {
     if (loading) {
         return (
@@ -90,6 +92,7 @@ export function ValuationMethodPanel({
                         </span>
                     )}
                 </div>
+                {onViewTrace && <button className="vmp-trace-button" onClick={() => onViewTrace()} type="button">查看估值链路 <span>↗</span></button>}
             </div>
 
             {headline && <div className="vmp-headline">{headline}</div>}
@@ -138,7 +141,7 @@ export function ValuationMethodPanel({
                     </thead>
                     <tbody>
                         {methods.map((m) => (
-                            <tr key={m.method}>
+                            <tr key={m.method} className={onViewTrace ? 'vmp-clickable-row' : ''} onClick={() => onViewTrace?.(m.method)}>
                                 <td>{METHOD_LABEL[m.method] || m.method}</td>
                                 <td className="mono">
                                     {m.price != null ? `¥${m.price.toFixed(2)}` : '—'}

@@ -8,6 +8,7 @@ import React, { useState } from 'react';
 import { Database, Plus, Sparkles } from 'lucide-react';
 import { TaskList } from './TaskList';
 import { CreateTaskDialog } from './CreateTaskDialog';
+import { type DataType } from '../../services/crawlerApi';
 
 type TaskSubTabType = 'stock' | 'financial' | 'batch' | 'qualitative';
 type QualitativeSubTabType = 'qualitative' | 'news';
@@ -16,10 +17,16 @@ export const DataManagement: React.FC = () => {
     const [taskSubTab, setTaskSubTab] = useState<TaskSubTabType>('financial');
     const [qualitativeSubTab, setQualitativeSubTab] = useState<QualitativeSubTabType>('qualitative');
     const [isDialogOpen, setIsDialogOpen] = useState(false);
+    const [dialogDataType, setDialogDataType] = useState<DataType>('company_list');
     const [refreshKey, setRefreshKey] = useState(0);
 
     const handleTaskCreated = () => {
         setRefreshKey(prev => prev + 1);
+    };
+
+    const openTaskDialog = (dataType: DataType = 'company_list') => {
+        setDialogDataType(dataType);
+        setIsDialogOpen(true);
     };
 
     // 定性数据子Tab的标题和描述
@@ -109,7 +116,7 @@ export const DataManagement: React.FC = () => {
                 <div className="flex gap-2">
                     {taskSubTab === 'batch' && (
                         <button
-                            onClick={() => setIsDialogOpen(true)}
+                            onClick={() => openTaskDialog('batch_financial_data')}
                             className="flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-primary to-brand-700 text-primary-foreground rounded-vibe-sm hover:from-brand-700 hover:to-brand-800 transition-colors font-medium shadow-sm"
                         >
                             <Sparkles className="w-4 h-4" />
@@ -118,7 +125,7 @@ export const DataManagement: React.FC = () => {
                     )}
                     {taskSubTab === 'qualitative' && (
                         <button
-                            onClick={() => setIsDialogOpen(true)}
+                            onClick={() => openTaskDialog(qualitativeSubTab === 'qualitative' ? 'qualitative_report' : 'news_sentiment')}
                             className={`flex items-center gap-2 px-4 py-2 text-primary-foreground rounded-vibe-sm hover:opacity-90 transition-colors font-medium shadow-sm ${
                                 qualitativeSubTab === 'qualitative'
                                     ? 'bg-gradient-to-r from-brand-600 to-brand-800'
@@ -130,7 +137,7 @@ export const DataManagement: React.FC = () => {
                         </button>
                     )}
                     <button
-                        onClick={() => setIsDialogOpen(true)}
+                        onClick={() => openTaskDialog()}
                         className="flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground rounded-vibe-sm hover:bg-brand-700 transition-colors font-medium"
                     >
                         <Plus className="w-5 h-5" />
@@ -157,6 +164,7 @@ export const DataManagement: React.FC = () => {
                 isOpen={isDialogOpen}
                 onClose={() => setIsDialogOpen(false)}
                 onTaskCreated={handleTaskCreated}
+                initialDataType={dialogDataType}
             />
         </div>
     );
